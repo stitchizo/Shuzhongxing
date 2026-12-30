@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>小说冒险平台</title>
+<style>
+:root{--bg:#191230;--panel:#251b42;--page:#efe6cf;--ink:#2b2138;--text:#e9e0f5;--gold:#d4ae5c;--glow:#8e6bd6;--w3:220px;--w4:250px;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0a1c;--panel:#1a1230;--page:#221a36;--ink:#e9e0f5;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:radial-gradient(circle at 50% -20%,var(--glow),var(--bg) 55%);color:var(--text);font:15px/1.8 "STSong","SimSun",serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px}
+h1{font-size:22px;margin:0 10px 0 0;color:var(--gold);letter-spacing:5px;text-shadow:0 0 12px var(--glow)}
+button,select,input,textarea{font:inherit;border:1px solid var(--gold);border-radius:14px 2px;background:var(--panel);color:var(--text);padding:3px 12px}
+button{cursor:pointer}button:hover:enabled{box-shadow:0 0 10px var(--gold)}button:disabled{opacity:.45}
+main{flex:1;display:flex;min-height:0;padding:0 8px 8px;gap:6px}
+aside,.center{border:3px double var(--gold);border-radius:18px 3px}
+aside{overflow:auto;padding:12px;background:var(--panel)}
+#left{width:190px;flex:none}#third{width:var(--w3);flex:none}#fourth{width:var(--w4);flex:none}.off{display:none}
+.grip{width:5px;flex:none;cursor:col-resize;touch-action:none;background:linear-gradient(transparent,var(--gold),transparent)}
+h2{font-size:16px;color:var(--gold);text-align:center;margin:12px 0 6px}h2::before,h2::after{content:" ✦ ";font-size:11px}
+.center{flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--page);color:var(--ink)}
+#log{flex:1;overflow:auto;padding:18px 6%;font-size:17px;white-space:pre-wrap}
+.me{color:var(--glow);font-weight:bold;border-left:3px solid var(--glow);padding-left:8px}.roll{text-align:center;font-size:14px;opacity:.75}
+.bar{display:flex;gap:8px;padding:10px;background:var(--panel);border-top:3px double var(--gold)}textarea{flex:1;resize:none}
+li{list-style:"❖ ";margin-left:18px}ul{padding:0;margin:0}
+.stat{display:flex;justify-content:space-between;border-bottom:1px dotted var(--gold)}
+@media(max-width:800px){body{height:auto}main{flex-direction:column}#left,#third,#fourth{width:auto}.grip{display:none}.center{height:70vh;flex:none}}
+.meter{height:7px;border:1px solid var(--gold);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%}
+#make{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center}#make[hidden]{display:none}
+#make div.box{background:var(--panel);border:3px double var(--gold);border-radius:18px 3px;padding:20px;width:min(340px,92vw);max-height:90vh;overflow:auto;text-align:center}
+</style></head><body>
+<header><h1>✧ 异界书阁 ✧</h1><select id="book"></select><label>拆几段（0 为全书） <input id="max" type="number" min="0" value="3" style="width:64px"></label>
+<button id="split">拆书</button><button id="cont">继续游戏</button><button id="new">开新游戏</button><button id="t3">行囊</button><button id="t4">编年史</button><span id="msg"></span></header>
+<main><aside id="left"></aside><div class="center"><div id="log">把小说 txt 放进 books 文件夹，然后在上面选它。</div>
+<div class="bar"><textarea id="in" rows="2" placeholder="旅人，你要做什么？（回车发送）"></textarea><button id="go">行动</button></div></div>
+<div class="grip" id="g3"></div><aside id="third"></aside><div class="grip" id="g4"></div><aside id="fourth"></aside></main>
+<div id="make" hidden><div class="box"><h2>创建角色</h2><input id="pname" maxlength="20" placeholder="你的名字"><div id="rolled"></div>
+<button id="reroll">重掷属性</button> <button id="begin">踏上旅程</button> <button id="cancel">取消</button></div></div>
+<script>
+const $=id=>document.getElementById(id);let current='',wasRunning=false;
+async function api(path,body={}){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function list(box,title,items){box.append(el('h2',title));const u=el('ul','');(items.length?items:['暂无']).forEach(x=>u.append(el('li',x)));box.append(u)}
+function draw(s){
+  $('log').textContent='';for(const t of s.story){if(t.me)$('log').append(el('div',t.me,'me'));if(t.roll)$('log').append(el('div','🎲 '+t.roll,'roll'));$('log').append(el('p',t.text))}
+  $('log').scrollTop=1e9;const L=$('left');L.textContent='';L.append(el('h2',s.title),el('div','回合 '+s.turn),el('div',s.stage),el('div','📍 '+(s.place||'未知')),el('h2','角色档案'));L.append(el('b',s.name+'　Lv.'+s.level));
+  for(const [t,v,m,c] of [['血量',s.hp,s.max.hp,'#c0455a'],['法力',s.mp,s.max.mp,'#4a7fd0'],['理智',s.san,s.max.san,'#8e6bd6'],['经验',s.xp,100*s.level,'#d4ae5c']]){
+    const bar=el('div','','meter'),fill=el('i','');fill.style.width=v/m*100+'%';fill.style.background=c;bar.append(fill);L.append(el('div',t+' '+v+'/'+m),bar)}
+  for(const [k,v] of Object.entries({...s.stats,'声誉':s.rep})){const d=el('div','','stat');d.append(el('span',k),el('b',v));L.append(d)}
+  const a=$('third');a.textContent='';list(a,'先天',(s.traits||[]).map(t=>t.cat+'：'+t.name+'（'+t.rarity+'）'+t.desc));
+  if(s.vehicle)list(a,'载具',[s.vehicle.name+' Lv.'+s.vehicle.level,...s.vehicle.mods]);list(a,'道具',s.items);list(a,'技能',s.skills);
+  const b=$('fourth');b.textContent='';b.append(el('h2','当前时刻'),el('div',s.stage));list(b,'编年史',s.facts.slice(-20).reverse());
+}
+async function refresh(){
+  try{const d=await api('/state'),sel=$('book').value;$('book').textContent='';
+    for(const b of d.books){const o=el('option',b.name+(b.ready?'（已拆）':''));o.value=b.name;o.dataset.b=JSON.stringify(b);$('book').append(o)}
+    if(d.books.some(b=>b.name===sel))$('book').value=sel;$('msg').textContent=d.message;wasRunning=d.running;buttons();
+  }catch(e){$('msg').textContent='连不上程序，黑色窗口是不是关了？'}
+}
+let busy=false;
+function buttons(){const o=$('book').selectedOptions[0],b=o?JSON.parse(o.dataset.b):{};
+  $('split').disabled=!b.txt||wasRunning;$('new').disabled=!b.ready||busy||wasRunning;$('cont').disabled=!b.save||busy||wasRunning;$('go').disabled=!current||busy}
+async function play(path,body){if(busy)return false;busy=true;buttons();$('msg').textContent='生成中…';let ok=false;
+  try{draw(await api(path,body));current=body.name;ok=true;$('msg').textContent=''}catch(e){$('msg').textContent='出错：'+e.message}
+  busy=false;buttons();return ok}
+$('book').onchange=buttons;
+$('split').onclick=async()=>{try{await api('/split',{name:$('book').value,max:$('max').value});wasRunning=true;buttons()}catch(e){$('msg').textContent=e.message}};
+let making='';
+async function reroll(){$('begin').disabled=$('reroll').disabled=true;$('rolled').textContent='命运抽取中…';try{const r=await api('/roll',{name:making});
+  $('rolled').textContent='';for(const [k,v] of Object.entries({...r.stats,'血量':r.max.hp,'法力':r.max.mp,'理智':r.max.san})){const d=el('div','','stat');d.append(el('span',k),el('b',v));$('rolled').append(d)}
+  for(const t of r.traits){$('rolled').append(el('div',t.cat+'：'+t.name+'（'+t.rarity+'）'),el('small',t.desc))}
+  $('begin').disabled=false}catch(e){$('rolled').textContent=e.message}$('reroll').disabled=false}
+$('new').onclick=()=>{making=$('book').value;$('make').hidden=false;reroll()};
+$('reroll').onclick=reroll;$('cancel').onclick=()=>$('make').hidden=true;
+$('begin').onclick=async()=>{const player=$('pname').value.trim();if(!player)return $('pname').focus();$('make').hidden=true;await play('/start',{name:making,player})};
+$('cont').onclick=()=>play('/act',{name:$('book').value,text:''});
+async function send(){const text=$('in').value.trim();if(text&&current&&await play('/act',{name:current,text}))$('in').value=''}
+$('go').onclick=send;$('in').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+for(const [n,id] of [[3,'third'],[4,'fourth']]){
+  const g=$('g'+n),box=$(id);
+  $('t'+n).onclick=()=>{box.classList.toggle('off');g.classList.toggle('off')};
+  g.onpointerdown=e=>{g.setPointerCapture(e.pointerId);g.onpointermove=m=>document.documentElement.style.setProperty('--w'+n,Math.max(150,Math.min(480,box.getBoundingClientRect().right-m.clientX))+'px');g.onpointerup=()=>g.onpointermove=null};
+}
+refresh();setInterval(()=>{if(wasRunning)refresh()},2000);setInterval(refresh,15000);
+</script></body></html>
